@@ -8,6 +8,7 @@ same catalog, same strict judge; pick the backend and inspect exactly what it de
 | `lora` | `../feln-lora` | llama-server, GGUF, JSON-schema grammar | `runs/nemotron-mac-v2-20260916/qlora` (Nemotron-3-Nano-4B QLoRA v2, Q8_0) | the trained prompt prefix |
 | `liquid` | `../feln-liquid` | `mlx_lm.server`, chat template | `models/LFM2.5-1.2B-Instruct` + `artifacts/northsea-normalized-20260916/best` | the run's `system.txt` + `predict_feln.RULES` |
 | `rag` | `../feln-rag` | sentence-transformers retrieval + litellm | `LLM_MODEL_NAME` (any litellm id) · `local:multi-qa-mpnet-base-dot-v1` | system prompt & catalog |
+| `ergo` | `../feln-rag` | same as `rag`, Amazon Ergo on Bedrock | `bedrock/us.amazon.ergo-1.0` (2026-12-03) | system prompt & catalog |
 
 Defaults follow the sibling READMEs; when a sibling ships a new run, bump the paths in
 `server.py` `main()` and this table. feln-lora and feln-rag (0.2.0) no longer carry their own
@@ -46,6 +47,10 @@ warning. `--help` lists the per-backend paths, all defaulting to the sibling che
 RAG generation is any litellm model (`--rag-model` or `LLM_MODEL_NAME`); retrieval is
 `--rag-encoder local:<sentence-transformer>` (on-device) or `litellm:<embedding model>`.
 Vectors are cached per corpus + encoder under `indices/`.
+`ergo` is the RAG backend pinned to Amazon Ergo (`--ergo-model`). It needs AWS credentials and a
+region in the environment (`AWS_REGION`, keys or `AWS_PROFILE`). Bedrock serves Ergo only through an
+inference profile (`us.` or `global.`), and it rejects `temperature`, so the studio drops that field.
+Every question sends the catalog and five examples to AWS: about 8,300 prompt tokens.
 `--llama LABEL=BUNDLE=URL` registers any other served GGUF bundle, e.g. the LoRA model next to
 the QLoRA one; `--gold FILE` judges against other records (feln-lora's `tests/challenge.json`):
 

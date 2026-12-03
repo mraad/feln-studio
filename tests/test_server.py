@@ -198,3 +198,49 @@ def test_load_guard_from_sibling(tmp_path):
     module = backends.load_guard(guard)
     assert module is not None
     assert module.RULES == "R" and module.clarification("depth") == "ask"
+
+
+def test_ergo_backend_drops_temperature(monkeypatch, tmp_path):
+    made = {}
+
+    class Recorder:
+        def __init__(self, key, label, feln, layers, cache, encoder, model, drop_params=None):
+            made[key] = (model, drop_params)
+
+    monkeypatch.setattr(server, "RagBackend", Recorder)
+    args = SimpleNamespace(
+        backends="ergo",
+        ergo_label="Ergo",
+        ergo_model="bedrock/us.amazon.ergo-1.0",
+        rag_cache=tmp_path,
+        rag_encoder="local:x",
+        data=tmp_path,
+        llama=None,
+        gold=None,
+    )
+    monkeypatch.setattr(server, "Schema", lambda path: None)
+    monkeypatch.setattr(server, "Gold", lambda paths: None)
+    monkeypatch.setattr(server, "Studio", lambda b, s, g: b)
+    server.build(args)
+    assert made == {"ergo": ("bedrock/us.amazon.ergo-1.0", ["temperature"])}
+
+    litellm = pytest.importorskip("litellm")
+    calls = []
+    monkeypatch.setattr(
+        litellm,
+        "completion",
+        lambda **kw: (
+            calls.append(kw)
+            or SimpleNamespace(
+                choices=[SimpleNamespace(message=SimpleNamespace(content="{}"))],
+                usage=SimpleNamespace(prompt_tokens=3, completion_tokens=1),
+            )
+        ),
+    )
+    ergo = object.__new__(backends.RagBackend)
+    ergo.model, ergo.drop_params = "bedrock/us.amazon.ergo-1.0", ["temperature"]
+    ergo.index = SimpleNamespace(examples=[{"text": "gas wells", "meta": GOLD[0]["meta"]}])
+    result = ergo.generate("show gas wells", "SYS", [0])
+    assert result["raw"] == "{}" and result["generated_tokens"] == 1
+    assert calls[0]["additional_drop_params"] == ["temperature"]
+    assert calls[0]["model"] == "bedrock/us.amazon.ergo-1.0"

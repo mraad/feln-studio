@@ -288,6 +288,22 @@ def build(args: argparse.Namespace) -> Studio:
                 )
             except Exception as exc:  # noqa: BLE001 - skip this backend, keep the rest
                 log.warning("rag backend skipped: %s", exc)
+    if "ergo" in wanted:
+        try:
+            backends.append(
+                RagBackend(
+                    "ergo",
+                    args.ergo_label,
+                    args.data / "FELN.json",
+                    args.data / "Layers.json",
+                    args.rag_cache,
+                    args.rag_encoder,
+                    args.ergo_model,
+                    drop_params=["temperature"],
+                )
+            )
+        except Exception as exc:  # noqa: BLE001 - skip this backend, keep the rest
+            log.warning("ergo backend skipped: %s", exc)
     for item in args.llama or []:
         label, bundle, url = item.split("=", 2)
         try:
@@ -305,7 +321,9 @@ def main():
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument("--port", type=int, default=8766)
-    parser.add_argument("--backends", default="lora,liquid,rag", help="comma list; default all")
+    parser.add_argument(
+        "--backends", default="lora,liquid,rag,ergo", help="comma list; default all"
+    )
     parser.add_argument("--start", action="store_true", help="launch local model servers")
     parser.add_argument(
         "--data",
@@ -366,6 +384,13 @@ def main():
     rag.add_argument("--rag-model", default=os.environ.get("LLM_MODEL_NAME"))
     rag.add_argument("--rag-encoder", default="local:multi-qa-mpnet-base-dot-v1")
     rag.add_argument("--rag-cache", type=Path, default=ROOT / "indices/studio")
+    ergo = parser.add_argument_group("ergo (Amazon Ergo on Bedrock, feln-rag few-shot via litellm)")
+    ergo.add_argument("--ergo-label", default="Ergo 1.0 · Bedrock · few-shot")
+    ergo.add_argument(
+        "--ergo-model",
+        default="bedrock/us.amazon.ergo-1.0",
+        help="litellm id; Bedrock serves Ergo only through an inference profile (us./global.)",
+    )
     args = parser.parse_args()
     app = build(args)
     # A plain kill must still run atexit, which stops the servers we started.
