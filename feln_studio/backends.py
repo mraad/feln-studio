@@ -245,7 +245,11 @@ class MlxBackend(Backend):
 
 
 class RagBackend(Backend):
-    """feln-rag: five nearest worked examples as chat turns, litellm completion."""
+    """feln-rag: five nearest worked examples as chat turns, litellm completion.
+
+    `drop_params` names completion fields the provider rejects (Ergo on Bedrock refuses
+    `temperature`); feln-rag's `generate` hard-codes them, so those models are called here.
+    """
 
     family = "rag"
     prompt_label = "System prompt & catalog"
@@ -253,7 +257,15 @@ class RagBackend(Backend):
     retrieves = True
 
     def __init__(
-        self, key: str, label: str, feln: Path, layers: Path, cache: Path, encoder: str, model: str
+        self,
+        key: str,
+        label: str,
+        feln: Path,
+        layers: Path,
+        cache: Path,
+        encoder: str,
+        model: str,
+        drop_params: list[str] | None = None,
     ):
         super().__init__()
         from feln_rag.index import Encoder, build_or_load, load_examples
@@ -261,6 +273,7 @@ class RagBackend(Backend):
         from layers_json.layers import Layers
 
         self.key, self.label, self.model = key, label, model
+        self.drop_params = drop_params
         self.prompt = system_prompt(Layers.load(str(layers)))
         self.encoder = Encoder(encoder)
         self.index = build_or_load(load_examples(feln), self.encoder, cache)
@@ -283,5 +296,26 @@ class RagBackend(Backend):
             else [{"id": i, **self.index.examples[i]} for i in ids]
         )
         shots = [{"text": e["text"], "meta": e["meta"]} for e in examples]
-        _, raw, _ = generate(query, prompt, lambda q, k: shots, model=self.model)
-        return {"raw": raw, "examples": examples}
+        if not self.drop_params:
+            _, raw, _ = generate(query, prompt, lambda q, k: shots, model=self.model)
+            return {"raw": raw, "examples": examples}
+        import litellm
+        from feln_rag.rag import messages
+
+        # Same settings as feln_rag.rag.generate, minus what this provider rejects.
+        resp = litellm.completion(
+            model=self.model,
+            messages=messages(prompt, query, shots),
+            temperature=0.0,
+            reasoning_effort="none",
+            response_format={"type": "json_object"},
+            timeout=120,
+            additional_drop_params=self.drop_params,
+        )
+        usage = getattr(resp, "usage", None)
+        return {
+            "raw": resp.choices[0].message.content or "",  # type: ignore[union-attr]
+            "examples": examples,
+            "prompt_tokens": getattr(usage, "prompt_tokens", None),
+            "generated_tokens": getattr(usage, "completion_tokens", None),
+        }
